@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -17,8 +18,13 @@ class EvaluationTask(BaseModel):
     task_type: Literal[
         "tool_use", "instruction_following", "reasoning", "task_completion"
     ]
-    expected: str | None = None
+    expected: str | dict[str, Any] | None = None
     max_tokens: int = Field(default=256, ge=1, le=2048)
+
+
+class BenchmarkRequest(BaseModel):
+    name: str = "benchmark"
+    tasks: list[EvaluationTask] = Field(min_length=1, max_length=100)
 
 
 @asynccontextmanager
@@ -35,17 +41,32 @@ def evaluate(task: EvaluationTask):
     try:
         return service.evaluate(task)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="Model evaluation failed") from exc
+
+
+@app.post("/benchmark")
+def benchmark(request: BenchmarkRequest):
+    benchmark_id = uuid4().hex
+    try:
+        records = [service.evaluate(task, benchmark_id) for task in request.tasks]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Benchmark execution failed") from exc
+    return {
+        "benchmark_id": benchmark_id,
+        "name": request.name,
+        "results": records,
+        "summary": summarize(records)
+    }
 
 
 @app.get("/runs")
-def runs(limit: int = 100):
+def runs(limit: int = 100, benchmark_id: str | None = None):
     if not 1 <= limit <= 1000:
         raise HTTPException(status_code=400, detail="limit must be between 1 and 1000")
-    return get_evaluations(limit)
+    return get_evaluations(limit, benchmark_id)
 
 
 @app.get("/summary")
-def summary():
-    records = get_evaluations(1000)
-    return summarize([item["score"] for item in records])
+def summary(benchmark_id: str | None = None):
+    records = get_evaluations(1000, benchmark_id)
+    return summarize(records)

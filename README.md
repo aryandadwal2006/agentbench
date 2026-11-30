@@ -1,42 +1,71 @@
 # AgentBench
 
-A small evaluation service for comparing LLM agent responses across tool use, instruction following, reasoning, and task completion.
+A lightweight LLM agent evaluation service built with FastAPI, vLLM, PyTorch, and SQLite. It scores tool calls, instruction following, reasoning, and task completion, and stores responses with execution traces.
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
-```
-
-Set the model used by vLLM:
-
-```bash
-export MODEL_NAME=meta-llama/Llama-3.1-8B-Instruct
-```
-
-Start the API:
-
-```bash
+export MODEL_NAME=facebook/opt-125m
 uvicorn app.main:app --reload
 ```
 
-The first evaluation loads the model through vLLM. Model availability and GPU memory depend on the selected checkpoint.
+Set `MODEL_NAME` to another checkpoint supported by vLLM. The model loads on the first request, and hardware requirements depend on the checkpoint.
 
-## API
+## Evaluate one task
 
-Send an evaluation task to `POST /evaluate`:
+Send a request to `POST /evaluate`:
 
 ```json
 {
   "prompt": "Return a JSON tool call for searching the web.",
   "task_type": "tool_use",
+  "expected": {
+    "tool": "search",
+    "arguments": {
+      "query": "latest papers on agent evaluation"
+    }
+  },
   "max_tokens": 128
 }
 ```
 
-Supported task types are `tool_use`, `instruction_following`, `reasoning`, and `task_completion`. Non-tool tasks can include an `expected` answer for automatic scoring.
+For `instruction_following`, `reasoning`, and `task_completion`, provide an `expected` string. Tool-use tasks are checked for a valid JSON object with a tool name and arguments, and can optionally be checked against an expected tool call.
 
-- `GET /runs` returns stored evaluations and execution traces.
-- `GET /summary` returns aggregate scores for recent runs.
+## Run a benchmark
 
-Each evaluation stores its model, response, score, latency, generated token count, and trace in SQLite.
+Send up to 100 tasks to `POST /benchmark`:
+
+```json
+{
+  "name": "agent-baseline",
+  "tasks": [
+    {
+      "prompt": "Return a JSON tool call for searching the web.",
+      "task_type": "tool_use",
+      "expected": {
+        "tool": "search",
+        "arguments": {"query": "agents"}
+      }
+    },
+    {
+      "prompt": "Reply with exactly: completed",
+      "task_type": "task_completion",
+      "expected": "completed"
+    }
+  ]
+}
+```
+
+The response includes a benchmark ID, per-task results, and aggregate metrics.
+
+## Results
+
+- `GET /runs` returns recent evaluations and traces.
+- `GET /runs?benchmark_id=<id>` filters runs to one benchmark.
+- `GET /summary` returns aggregate metrics for recent runs.
+- `GET /summary?benchmark_id=<id>` summarizes one benchmark.
+
+Scores are deterministic reference-based checks. The summary reports success rate, mean score, mean latency, generated token count, failure categories, and per-task-type results. Generated tokens are reported as a cost proxy, not a monetary estimate.
+
+SQLite stores each response, score, model name, benchmark ID, failure category, latency, token count, and execution trace.
