@@ -51,9 +51,9 @@ def save_evaluation(item):
         with db:
             cursor = db.execute(
                 """INSERT INTO evaluations
-                (model, task_type, prompt, response, score, latency_ms,
+                (model, task_type, prompt, response, score, latency_ms, cost_tokens,
                  generated_tokens, benchmark_id, failure_category, trace)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     item["model"],
                     item["task_type"],
@@ -61,6 +61,7 @@ def save_evaluation(item):
                     item["response"],
                     item["score"],
                     item["latency_ms"],
+                    item["generated_tokens"],
                     item["generated_tokens"],
                     item["benchmark_id"],
                     item["failure_category"],
